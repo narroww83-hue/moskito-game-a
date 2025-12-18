@@ -1,0 +1,555 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no, viewport-fit=cover">
+    <title>Mosquito Escape</title>
+    <style>
+        :root {
+            --primary: #8bc34a;
+            --danger: #f44336;
+            --dark: #333;
+            --light: #fff;
+        }
+
+        * {
+            box-sizing: border-box;
+            user-select: none;
+            -webkit-tap-highlight-color: transparent;
+        }
+
+        body, html {
+            margin: 0;
+            padding: 0;
+            width: 100%;
+            height: 100%;
+            overflow: hidden;
+            background-color: #70c5ce;
+            font-family: 'Segoe UI', Tahoma, Geneva, Verdana, sans-serif;
+        }
+
+        #game-container {
+            position: relative;
+            width: 100vw;
+            height: 100vh;
+            display: flex;
+            justify-content: center;
+            align-items: center;
+        }
+
+        canvas {
+            display: block;
+            background: linear-gradient(#70c5ce, #97e2eb);
+            box-shadow: 0 0 20px rgba(0,0,0,0.2);
+        }
+
+        .ui-layer {
+            position: absolute;
+            top: 0;
+            left: 0;
+            width: 100%;
+            height: 100%;
+            display: flex;
+            flex-direction: column;
+            justify-content: center;
+            align-items: center;
+            z-index: 10;
+            pointer-events: none;
+        }
+
+        .menu-card {
+            background: rgba(255, 255, 255, 0.9);
+            padding: 2rem;
+            border-radius: 20px;
+            text-align: center;
+            pointer-events: auto;
+            box-shadow: 0 10px 30px rgba(0,0,0,0.3);
+            max-width: 80%;
+            display: none;
+        }
+
+        h1 { margin: 0 0 1rem; color: #4a3505; font-size: 2.5rem; }
+        p { color: #666; font-size: 1.1rem; }
+
+        .btn {
+            background: var(--primary);
+            color: white;
+            border: none;
+            padding: 1rem 2rem;
+            font-size: 1.5rem;
+            border-radius: 50px;
+            cursor: pointer;
+            margin-top: 1rem;
+            transition: transform 0.1s;
+            font-weight: bold;
+            box-shadow: 0 4px 0 #689f38;
+        }
+
+        .btn:active {
+            transform: translateY(4px);
+            box-shadow: none;
+        }
+
+        #hud {
+            position: absolute;
+            top: 20px;
+            left: 20px;
+            right: 20px;
+            display: flex;
+            justify-content: space-between;
+            align-items: flex-start;
+            pointer-events: none;
+            z-index: 5;
+        }
+
+        .score-box {
+            background: rgba(0,0,0,0.3);
+            color: white;
+            padding: 5px 15px;
+            border-radius: 20px;
+            font-size: 1.2rem;
+            font-weight: bold;
+        }
+
+        #pause-btn {
+            pointer-events: auto;
+            background: rgba(255,255,255,0.8);
+            border: none;
+            width: 40px;
+            height: 40px;
+            border-radius: 50%;
+            cursor: pointer;
+            display: flex;
+            justify-content: center;
+            align-items: center;
+            font-size: 1.2rem;
+        }
+
+        .visible { display: block !important; }
+        .hidden { display: none !important; }
+
+        #mute-btn {
+            position: absolute;
+            bottom: 20px;
+            right: 20px;
+            pointer-events: auto;
+            background: rgba(255,255,255,0.8);
+            border: none;
+            width: 40px;
+            height: 40px;
+            border-radius: 50%;
+            cursor: pointer;
+            z-index: 10;
+        }
+    </style>
+</head>
+<body>
+
+<div id="game-container">
+    <canvas id="gameCanvas"></canvas>
+
+    <div id="hud">
+        <div class="score-box">Score: <span id="current-score">0</span></div>
+        <button id="pause-btn">⏸</button>
+    </div>
+
+    <div class="ui-layer">
+        <!-- Main Menu -->
+        <div id="main-menu" class="menu-card visible">
+            <h1>Mosquito Escape</h1>
+            <p>Tap to fly! Avoid the hands and rackets.</p>
+            <button id="start-btn" class="btn">START GAME</button>
+            <div style="margin-top:15px; font-size: 0.9rem;">High Score: <span id="high-score-display">0</span></div>
+        </div>
+
+        <!-- Game Over Screen -->
+        <div id="game-over" class="menu-card">
+            <h1 style="color: var(--danger)">SPLAT!</h1>
+            <p>You were caught.</p>
+            <div style="font-size: 1.5rem; margin: 10px 0;">Score: <span id="final-score">0</span></div>
+            <button id="restart-btn" class="btn">TRY AGAIN</button>
+        </div>
+
+        <!-- Pause Menu -->
+        <div id="pause-menu" class="menu-card">
+            <h1>PAUSED</h1>
+            <button id="resume-btn" class="btn">RESUME</button>
+        </div>
+    </div>
+
+    <button id="mute-btn">🔊</button>
+</div>
+
+<script>
+/**
+ * Mosquito Escape - Game Engine
+ */
+document.addEventListener('DOMContentLoaded', () => {
+    // 1. Setup Canvas and Constants
+    const canvas = document.getElementById('gameCanvas');
+    const ctx = canvas.getContext('2d');
+    const scoreEl = document.getElementById('current-score');
+    const finalScoreEl = document.getElementById('final-score');
+    const highDisplayEl = document.getElementById('high-score-display');
+    const muteBtn = document.getElementById('mute-btn');
+
+    // UI Elements
+    const screens = {
+        menu: document.getElementById('main-menu'),
+        gameOver: document.getElementById('game-over'),
+        pause: document.getElementById('pause-menu')
+    };
+
+    // Game Constants
+    const GRAVITY = 0.25;
+    const JUMP = -4.5;
+    const OBSTACLE_SPEED = 2.5;
+    const OBSTACLE_SPAWN_RATE = 1500; // ms
+    const GAP_HEIGHT = 160;
+
+    // Game State
+    let state = 'MENU'; // MENU, PLAYING, PAUSED, GAMEOVER
+    let score = 0;
+    let highScore = localStorage.getItem('mosquito_highscore') || 0;
+    let lastTime = 0;
+    let obstacleTimer = 0;
+    let isMuted = false;
+
+    // Entities
+    let mosquito = {
+        x: 50,
+        y: 0,
+        width: 34,
+        height: 24,
+        velocity: 0,
+        rotation: 0,
+        frame: 0
+    };
+
+    let obstacles = [];
+    highDisplayEl.textContent = highScore;
+
+    // 2. Audio Engine (Procedural)
+    const audioCtx = new (window.AudioContext || window.webkitAudioContext)();
+    
+    function playSound(type) {
+        if (isMuted) return;
+        const osc = audioCtx.createOscillator();
+        const gain = audioCtx.createGain();
+        osc.connect(gain);
+        gain.connect(audioCtx.destination);
+
+        if (type === 'jump') {
+            osc.type = 'sine';
+            osc.frequency.setValueAtTime(400, audioCtx.currentTime);
+            osc.frequency.exponentialRampToValueAtTime(100, audioCtx.currentTime + 0.1);
+            gain.gain.setValueAtTime(0.1, audioCtx.currentTime);
+            gain.gain.linearRampToValueAtTime(0, audioCtx.currentTime + 0.1);
+            osc.start();
+            osc.stop(audioCtx.currentTime + 0.1);
+        } else if (type === 'score') {
+            osc.type = 'triangle';
+            osc.frequency.setValueAtTime(800, audioCtx.currentTime);
+            osc.frequency.setValueAtTime(1000, audioCtx.currentTime + 0.1);
+            gain.gain.setValueAtTime(0.1, audioCtx.currentTime);
+            gain.gain.linearRampToValueAtTime(0, audioCtx.currentTime + 0.2);
+            osc.start();
+            osc.stop(audioCtx.currentTime + 0.2);
+        } else if (type === 'hit') {
+            osc.type = 'sawtooth';
+            osc.frequency.setValueAtTime(100, audioCtx.currentTime);
+            osc.frequency.linearRampToValueAtTime(20, audioCtx.currentTime + 0.3);
+            gain.gain.setValueAtTime(0.2, audioCtx.currentTime);
+            gain.gain.linearRampToValueAtTime(0, audioCtx.currentTime + 0.3);
+            osc.start();
+            osc.stop(audioCtx.currentTime + 0.3);
+        }
+    }
+
+    // 3. Drawing Utilities
+    function drawMosquito(m) {
+        ctx.save();
+        ctx.translate(m.x + m.width/2, m.y + m.height/2);
+        ctx.rotate(m.rotation);
+        
+        // Wings (Animated)
+        m.frame += 0.5;
+        const wingSweep = Math.sin(m.frame) * 10;
+        
+        ctx.fillStyle = 'rgba(255,255,255,0.6)';
+        // Top wing
+        ctx.beginPath();
+        ctx.ellipse(-5, -5 - wingSweep/2, 12, 6, Math.PI/4, 0, Math.PI*2);
+        ctx.fill();
+        // Bottom wing
+        ctx.beginPath();
+        ctx.ellipse(-5, 5 + wingSweep/2, 12, 6, -Math.PI/4, 0, Math.PI*2);
+        ctx.fill();
+
+        // Body
+        ctx.fillStyle = '#4a3505';
+        ctx.beginPath();
+        ctx.ellipse(0, 0, 12, 6, 0, 0, Math.PI*2);
+        ctx.fill();
+
+        // Proboscis (the needle)
+        ctx.strokeStyle = '#222';
+        ctx.lineWidth = 1.5;
+        ctx.beginPath();
+        ctx.moveTo(10, 0);
+        ctx.lineTo(20, 0);
+        ctx.stroke();
+
+        // Eyes
+        ctx.fillStyle = 'red';
+        ctx.beginPath();
+        ctx.arc(8, -2, 2, 0, Math.PI*2);
+        ctx.fill();
+
+        ctx.restore();
+    }
+
+    function drawObstacle(obs) {
+        // Top Obstacle (Hand)
+        ctx.fillStyle = '#ffdbac'; // Skin tone
+        ctx.fillRect(obs.x, 0, obs.width, obs.top);
+        
+        // Palm circle
+        ctx.beginPath();
+        ctx.arc(obs.x + obs.width/2, obs.top - 10, obs.width/2 + 5, 0, Math.PI*2);
+        ctx.fill();
+
+        // Bottom Obstacle (Badminton Racket)
+        const bottomY = obs.top + GAP_HEIGHT;
+        const bottomHeight = canvas.height - bottomY;
+        
+        // Handle
+        ctx.fillStyle = '#555';
+        ctx.fillRect(obs.x + obs.width/2 - 5, bottomY + 60, 10, bottomHeight);
+        
+        // Racket Head
+        ctx.strokeStyle = '#e91e63';
+        ctx.lineWidth = 5;
+        ctx.strokeRect(obs.x, bottomY, obs.width, 60);
+        
+        // Strings (simplified)
+        ctx.strokeStyle = 'rgba(0,0,0,0.2)';
+        ctx.lineWidth = 1;
+        for(let i=1; i<4; i++) {
+            ctx.beginPath();
+            ctx.moveTo(obs.x + (obs.width/4)*i, bottomY);
+            ctx.lineTo(obs.x + (obs.width/4)*i, bottomY + 60);
+            ctx.stroke();
+        }
+    }
+
+    // 4. Game Logic
+    function resize() {
+        const container = document.getElementById('game-container');
+        const ratio = 9/16; // Mobile portrait ratio
+        let w = window.innerWidth;
+        let h = window.innerHeight;
+
+        if (w / h > ratio) {
+            w = h * ratio;
+        } else {
+            h = w / ratio;
+        }
+
+        canvas.width = w;
+        canvas.height = h;
+        
+        // Reset mosquito position on resize if not started
+        if (state === 'MENU') {
+            mosquito.y = canvas.height / 2;
+        }
+    }
+
+    function spawnObstacle() {
+        const width = 60;
+        const minHeight = 50;
+        const maxHeight = canvas.height - GAP_HEIGHT - minHeight;
+        const topHeight = Math.floor(Math.random() * (maxHeight - minHeight + 1)) + minHeight;
+
+        obstacles.push({
+            x: canvas.width,
+            top: topHeight,
+            width: width,
+            passed: false
+        });
+    }
+
+    function update(dt) {
+        if (state !== 'PLAYING') return;
+
+        // Mosquito Physics
+        mosquito.velocity += GRAVITY;
+        mosquito.y += mosquito.velocity;
+        mosquito.rotation = Math.min(Math.PI/4, Math.max(-Math.PI/4, (mosquito.velocity / 10)));
+
+        // Bounds check
+        if (mosquito.y + mosquito.height > canvas.height || mosquito.y < 0) {
+            gameOver();
+        }
+
+        // Obstacles update
+        obstacleTimer += dt;
+        if (obstacleTimer > OBSTACLE_SPAWN_RATE) {
+            spawnObstacle();
+            obstacleTimer = 0;
+        }
+
+        for (let i = obstacles.length - 1; i >= 0; i--) {
+            const obs = obstacles[i];
+            obs.x -= OBSTACLE_SPEED;
+
+            // Collision detection
+            const mosquitoRect = {
+                left: mosquito.x + 5,
+                right: mosquito.x + mosquito.width - 5,
+                top: mosquito.y + 5,
+                bottom: mosquito.y + mosquito.height - 5
+            };
+
+            const topRect = { left: obs.x, right: obs.x + obs.width, top: 0, bottom: obs.top };
+            const bottomRect = { left: obs.x, right: obs.x + obs.width, top: obs.top + GAP_HEIGHT, bottom: canvas.height };
+
+            if (checkCollision(mosquitoRect, topRect) || checkCollision(mosquitoRect, bottomRect)) {
+                gameOver();
+            }
+
+            // Scoring
+            if (!obs.passed && obs.x + obs.width < mosquito.x) {
+                obs.passed = true;
+                score++;
+                scoreEl.textContent = score;
+                playSound('score');
+            }
+
+            // Removal
+            if (obs.x + obs.width < 0) {
+                obstacles.splice(i, 1);
+            }
+        }
+    }
+
+    function checkCollision(r1, r2) {
+        return !(r1.right < r2.left || 
+                 r1.left > r2.right || 
+                 r1.bottom < r2.top || 
+                 r1.top > r2.bottom);
+    }
+
+    function draw() {
+        ctx.clearRect(0, 0, canvas.width, canvas.height);
+
+        // Draw Background Clouds (Visual filler)
+        ctx.fillStyle = 'rgba(255,255,255,0.3)';
+        ctx.beginPath();
+        ctx.arc(canvas.width * 0.2, canvas.height * 0.15, 30, 0, Math.PI*2);
+        ctx.arc(canvas.width * 0.25, canvas.height * 0.13, 20, 0, Math.PI*2);
+        ctx.fill();
+
+        obstacles.forEach(drawObstacle);
+        drawMosquito(mosquito);
+    }
+
+    function gameLoop(timestamp) {
+        const dt = timestamp - lastTime;
+        lastTime = timestamp;
+
+        update(dt);
+        draw();
+
+        requestAnimationFrame(gameLoop);
+    }
+
+    // 5. Control Functions
+    function startGame() {
+        score = 0;
+        scoreEl.textContent = '0';
+        mosquito.y = canvas.height / 2;
+        mosquito.velocity = 0;
+        obstacles = [];
+        obstacleTimer = 0;
+        state = 'PLAYING';
+        
+        screens.menu.classList.remove('visible');
+        screens.gameOver.classList.remove('visible');
+        screens.pause.classList.remove('visible');
+        
+        if (audioCtx.state === 'suspended') {
+            audioCtx.resume();
+        }
+    }
+
+    function gameOver() {
+        state = 'GAMEOVER';
+        playSound('hit');
+        finalScoreEl.textContent = score;
+        screens.gameOver.classList.add('visible');
+
+        if (score > highScore) {
+            highScore = score;
+            localStorage.setItem('mosquito_highscore', highScore);
+            highDisplayEl.textContent = highScore;
+        }
+    }
+
+    function togglePause() {
+        if (state === 'PLAYING') {
+            state = 'PAUSED';
+            screens.pause.classList.add('visible');
+        } else if (state === 'PAUSED') {
+            state = 'PLAYING';
+            screens.pause.classList.remove('visible');
+        }
+    }
+
+    function jump() {
+        if (state === 'PLAYING') {
+            mosquito.velocity = JUMP;
+            playSound('jump');
+        } else if (state === 'MENU' || state === 'GAMEOVER') {
+            startGame();
+        }
+    }
+
+    // 6. Event Listeners
+    window.addEventListener('resize', resize);
+    
+    // Inputs
+    canvas.addEventListener('touchstart', (e) => {
+        e.preventDefault();
+        jump();
+    }, { passive: false });
+
+    canvas.addEventListener('mousedown', (e) => {
+        jump();
+    });
+
+    document.getElementById('start-btn').addEventListener('click', startGame);
+    document.getElementById('restart-btn').addEventListener('click', startGame);
+    document.getElementById('resume-btn').addEventListener('click', togglePause);
+    document.getElementById('pause-btn').addEventListener('click', (e) => {
+        e.stopPropagation();
+        togglePause();
+    });
+
+    muteBtn.addEventListener('click', () => {
+        isMuted = !isMuted;
+        muteBtn.textContent = isMuted ? '🔇' : '🔊';
+    });
+
+    // Keyboard support for testing
+    window.addEventListener('keydown', (e) => {
+        if (e.code === 'Space') jump();
+    });
+
+    // Initialize
+    resize();
+    requestAnimationFrame(gameLoop);
+});
+</script>
+</body>
+</html>
